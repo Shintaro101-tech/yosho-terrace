@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yomogi&display=swap">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="洋書テラス"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#063C4F">
 <style>:root{--kb:0px;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--navy:#063C4F;--yellow:#F6C21C;--paper:#fff;--ink:#0b2b37;--soft:#4b626b;--line:#cfdbdc;--sage:#e6eee8;--hori:#1d64a8;--koda:#b4500b;font-size:17px;color-scheme:light}
 :root.big{font-size:21px}
@@ -143,6 +144,7 @@ details{margin:14px 0;border-radius:12px;background:var(--sage)}summary{padding:
 @media(prefers-reduced-motion:reduce){.flow{transition:none}}
 
 
+.steps{margin:14px 0 0;padding-left:1.6em}.steps li{margin-bottom:10px;font-size:1.05rem}
 /* ===== 画面の大きさごとの並べ方 =====
    横に広い画面：案内と「となりの棚」を1列に並べ、棚の前を空ける
    縦長（スマホ・タブレット）：本を手に取った画面は下から出す
@@ -163,8 +165,8 @@ details{margin:14px 0;border-radius:12px;background:var(--sage)}summary{padding:
   header{padding-inline:10px;flex-direction:column;align-items:stretch}
   .brand{align-self:flex-start;min-height:44px;font-size:1rem}
   .brand svg{width:30px;height:30px}
-  .tools{display:grid;grid-template-columns:repeat(4,auto);gap:5px}
-  .tools button{padding:4px 4px;font-size:min(.8rem,3.75vw);min-height:46px;white-space:normal;line-height:1.25}
+  .tools{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:auto;gap:4px}
+  .tools button{word-break:auto-phrase;padding:4px 3px;font-size:min(.8rem,3.75vw);min-height:46px;white-space:normal;line-height:1.25}
   .tools b{min-width:1.5em;line-height:1.35}
   nav{gap:3px;padding-inline:5px}
   nav button{font-size:min(.8rem,3.5vw);min-height:72px}
@@ -234,6 +236,7 @@ details{margin:14px 0;border-radius:12px;background:var(--sage)}summary{padding:
     <button id="openWish">読みたい本 <b id="wishCount">0</b></button>
     <button id="openView">景色と音</button>
     <button id="big" aria-pressed="false">文字を大きく</button>
+    <button id="full" hidden>全画面</button>
   </div>
 </header>
 
@@ -245,7 +248,7 @@ details{margin:14px 0;border-radius:12px;background:var(--sage)}summary{padding:
 <section id="welcome" aria-labelledby="wt">
   <h1 id="wt">洋書テラス</h1>
   <p class="lead">沖縄の浜辺にある、洋書の古本カフェです。<br>30冊の表紙を眺めながら、ゆっくり歩いてみてください。</p>
-  <button id="enter" class="main">店に入る（波の音つき）</button>
+  <button id="enter" class="main">店に入る（音楽と波の音つき）</button>
   <button id="enterQuiet" class="quiet box">音を出さずに入る</button>
   <button id="enterList" class="quiet">本の一覧だけを見る</button>
   <ul>
@@ -4819,6 +4822,43 @@ function createStore(canvas, DATA, opt) {
   };
 }
 </script>
+<script>// 洋書テラスのBGM。録音や素材は使わず、譜面から音の波を計算して作るオリジナル曲
+// ナイロン弦ギターの指弾き（ト長調、ゆっくり）に、沖縄の音階（ソ シ ド レ ファ♯）のやさしい旋律をのせる。24小節で切れ目なくくり返す
+async function renderBgm(rate, rest = () => {}) {
+  const BEAT = 60 / 74, BARS = 24, len = Math.round(BARS * 4 * BEAT * rate), L = new Float32Array(len), R = new Float32Array(len);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+  const put = (i, v, pan) => { i %= len; L[i] += v * (1 - pan); R[i] += v * pan; }; // 曲の終わりの余韻は、頭に重ねる
+  function pluck(at, m, vol, sec, pan) { // ギター：はじいた弦のまねをする計算
+    const p = rate / hz(m) - .5, n = Math.floor(p), fr = p - n, buf = new Float32Array(n + 2), N = n + 2, keep = .5 * 10 ** (-3 / (hz(m) * sec * 1.6)), start = Math.round((at * BEAT + (rnd() - .5) * .012 + .02) * rate), total = Math.round(sec * rate);
+    let lp = 0, l2 = 0, sum = 0, pw = 0; for (let i = 0; i < N * 2; i++) { lp += .22 * (rnd() * 2 - 1 - lp); l2 += .3 * (lp - l2); buf[i % N] = l2; } for (const v of buf) sum += v; for (let i = 0; i < N; i++) { buf[i] -= sum / N; pw += buf[i] ** 2; } const nv = .2 / Math.sqrt(pw / N); for (let i = 0; i < N; i++) buf[i] *= nv; // 指でやわらかくはじく。強さは毎回そろえる
+    let w = 0, prev = 0; const get = (d) => buf[(w - d + N * 2) % N];
+    for (let i = 0; i < total; i++) { const x = get(n) * (1 - fr) + get(n + 1) * fr, y = (x + prev) * keep; prev = x; buf[w] = y; w = (w + 1) % N; put(start + i, y * vol * Math.min(1, i / 90) * Math.min(1, (total - i) / 1500), pan); }
+  }
+  function bell(at, m, vol, sec) { // 旋律：木の鍵盤のような丸い音
+    const f = hz(m), start = Math.round((at * BEAT + .02) * rate), total = Math.round(sec * rate);
+    for (let i = 0; i < total; i++) { const t = i / rate; put(start + i, vol * Math.min(1, t / .012) * Math.min(1, (total - i) / 1500) * (Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 1.9) + .16 * Math.sin(4 * Math.PI * f * t) * Math.exp(-t * 3.4) + .05 * Math.sin(8 * Math.PI * f * t) * Math.exp(-t * 9)), .56); }
+  }
+  // 和音：[低音, 5度の低音, 上の3音]
+  const C = { G: [43, 50, 59, 62, 66], Em: [40, 47, 59, 62, 67], Am: [45, 52, 60, 64, 67], D: [38, 45, 60, 64, 66], C: [48, 43, 59, 64, 67], Bm: [47, 42, 57, 62, 66] };
+  const song = 'G Em Am D G Em C D G Em Am D C Bm Am D C Bm Em Am G Em Am D'.split(' ');
+  // 旋律：[拍, 音, 長さ]。5小節目から20小節目まで
+  const tune = [[16, 74, 2], [18, 71, 1], [19, 72, 1], [20, 71, 3], [24, 67, 1.5], [25.5, 71, .5], [26, 72, 2], [28, 74, 3], [32, 74, 1], [33, 78, 1], [34, 79, 2], [36, 78, 1], [37, 74, 3], [40, 72, 1.5], [41.5, 71, .5], [42, 72, 2], [44, 66, 3],
+    [48, 67, 1], [49, 71, 1], [50, 72, 2], [52, 74, 3], [56, 72, 1], [57, 71, 1], [58, 67, 2], [60, 66, 3], [64, 79, 2], [66, 78, 1], [67, 74, 1], [68, 74, 3], [72, 71, 1.5], [73.5, 72, .5], [74, 71, 2], [76, 67, 3.5], [88, 71, 2], [92, 74, 3]];
+  for (let b = 0; b < BARS; b++) {
+    const [lo, fifth, x, y, z] = C[song[b]], t = b * 4, soft = b < 2 || b > 21 ? .85 : 1;
+    pluck(t, lo, .62 * soft, 2.6, .46); pluck(t + 2, fifth, .46 * soft, 2, .46);
+    for (const [d, m, v] of b % 2 ? [[.5, x, .5], [1, y, .44], [1.5, z, .5], [2.5, y, .4], [3, z, .46], [3.5, y, .34]] : [[.5, x, .5], [1, z, .46], [1.5, y, .42], [2.5, z, .48], [3, y, .38]]) pluck(t + d, m, v * soft * (.92 + rnd() * .16), 2.2, .4);
+    await rest();
+  }
+  for (const [t, m, d] of tune) { bell(t, m, .2, Math.max(1.6, d * BEAT + .9)); await rest(); }
+  // 部屋の響きを少しだけ足し、音量をそろえる
+  for (const [ch, ds] of [[L, [.031, .047, .083, .127]], [R, [.037, .053, .089, .139]]]) { const dry = ch.slice(); ds.forEach((d, k) => { const n = Math.round(d * rate), g = .2 * .72 ** k; for (let i = 0; i < len; i++) ch[i] += dry[(i - n + len) % len] * g; }); await rest(); }
+  let e = 0; for (let i = 0; i < len; i++) e += L[i] * L[i] + R[i] * R[i];
+  const k = .1 / Math.sqrt(e / len / 2); for (let i = 0; i < len; i++) { L[i] = Math.tanh(L[i] * k); R[i] = Math.tanh(R[i] * k); }
+  return [L, R];
+}
+</script>
 <script>{
   const $ = (s) => document.querySelector(s), body = document.body;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -4850,10 +4890,10 @@ function createStore(canvas, DATA, opt) {
 
   // ---- 音（すべてその場で作る。録音は使っていない）
   const sound = (() => {
-    let a, out, wave, bugs, on = false, timer;
+    let a, out, wave, bugs, on = false, timer, music = 'off', mg, making; const LEVEL = { off: 0, soft: .4, normal: .85 };
     const noise = (sec) => { const b = a.createBuffer(1, a.sampleRate * sec, a.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = (l + .04 * (Math.random() * 2 - 1)) / 1.04; d[i] = l * 6; } return b; };
     function start() {
-      a = new (window.AudioContext || window.webkitAudioContext)(); out = a.createGain(); out.gain.value = 0; out.connect(a.destination);
+      a = new (window.AudioContext || window.webkitAudioContext)(); out = a.createGain(); out.gain.value = 0; out.connect(a.destination); mg = a.createGain(); mg.gain.value = 0; mg.connect(a.destination);
       wave = a.createGain(); wave.connect(out); bugs = a.createGain(); bugs.gain.value = 0; bugs.connect(out);
       const buf = noise(7); // 寄せては返す波：速さの違う2つを重ねる
       for (const [f, sp, depth] of [[520, .085, .3], [1100, .061, .16]]) {
@@ -4871,9 +4911,21 @@ function createStore(canvas, DATA, opt) {
       if (!a) return;
       if (v) a.resume(); out.gain.setTargetAtTime(v ? .55 : 0, a.currentTime, .4); clearInterval(timer); if (v) timer = setInterval(chirp, 1700);
     }
+    // 店内の音楽（src/bgm.js）。最初に鳴らすときに1回だけ作り、くり返す
+    let ducked = false; const level = (sec) => mg.gain.setTargetAtTime(LEVEL[music] * (ducked ? .25 : 1), a.currentTime, sec);
+    async function setMusic(v) {
+      music = v in LEVEL ? v : 'normal'; save('music', music);
+      if (music !== 'off') {
+        if (!a) { try { start(); } catch { music = 'off'; return; } }
+        a.resume();
+        making ||= renderBgm(24000, () => new Promise((r) => setTimeout(r, 4))).then((ch) => { const b = a.createBuffer(2, ch[0].length, 24000), s = a.createBufferSource(); ch.forEach((d, i) => b.getChannelData(i).set(d)); s.buffer = b; s.loop = true; s.connect(mg); s.start(); level(1.2); });
+      }
+      if (a) level(.5);
+    }
+    if ('speechSynthesis' in window) setInterval(() => { const s = speechSynthesis.speaking; if (a && s !== ducked) { ducked = s; level(.2); } }, 200); // 英語の読み上げ中は、音楽を小さくする
     const brush = (f0, f1, len, vol) => { if (!on || !a) return; const t = a.currentTime, s = a.createBufferSource(), bp = a.createBiquadFilter(), g = a.createGain(); s.buffer = noise(len + .1); bp.type = 'bandpass'; bp.Q.value = .8; bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + len); g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(vol, t + len * .35); g.gain.exponentialRampToValueAtTime(.001, t + len); s.connect(bp).connect(g).connect(out); s.start(); };
-    document.addEventListener('visibilitychange', () => { if (a && on) document.hidden ? a.suspend() : a.resume(); });
-    return { set, get on() { return on; }, page: () => brush(1400, 4200, .38, 2.2), pick: () => brush(500, 1300, .22, 1.4), tear: () => { brush(2500, 5200, .5, 3); }, radio: () => { brush(900, 3800, .55, 1.6); setTimeout(() => brush(3400, 1100, .45, 1.2), 480); } };
+    document.addEventListener('visibilitychange', () => { if (a && (on || music !== 'off')) document.hidden ? a.suspend() : a.resume(); });
+    return { set, setMusic, get music() { return music; }, get on() { return on; }, page: () => brush(1400, 4200, .38, 2.2), pick: () => brush(500, 1300, .22, 1.4), tear: () => { brush(2500, 5200, .5, 3); }, radio: () => { brush(900, 3800, .55, 1.6); setTimeout(() => brush(3400, 1100, .45, 1.2), 480); } };
   })();
 
   // ---- 場所
@@ -5199,11 +5251,12 @@ function createStore(canvas, DATA, opt) {
   // ---- 一覧・棚を選ぶ・読みたい本・景色と音
   const seg = (key, opts, cur) => `<div class="seg" role="group">${Object.entries(opts).map(([k, l]) => `<button data-set="${key}:${k}" aria-pressed="${k === cur}">${l}</button>`).join('')}</div>`;
   function openDlg(kind) {
-    const d = $('#dlg'), head = { wish: '読みたい本', all: '本の一覧', shelves: '棚を選ぶ', view: '景色と音' }[kind]; let html;
+    const d = $('#dlg'), head = { wish: '読みたい本', all: '本の一覧', full: '画面を広く使う', shelves: '棚を選ぶ', view: '景色と音' }[kind]; let html;
     if (kind === 'wish') html = wish.length ? `<div class="rows">${wish.map((id) => row(book[id])).join('')}</div>` : '<p class="empty">まだ本が入っていません。<br>気になる本を手に取って、「読みたい本」に入れてみてください。</p>';
     if (kind === 'all') html = ['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<h3 class="sec">${places[k].name}</h3><div class="rows">${books.filter((b) => homeOf(b) === k).map(row).join('')}</div>`).join('');
     if (kind === 'shelves') html = `<div class="shelves">${['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<button data-shelf="${k}"><span class="mini">${books.filter((b) => homeOf(b) === k).slice(0, 3).map((b) => `<img src="${b.cover}" alt="">`).join('')}</span><strong>${places[k].name}</strong></button>`).join('')}</div>`;
-    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `今の時間（${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `今の季節（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}`;
+    if (kind === 'full') html = '<p class="desc">iPhone では、ホーム画面に追加すると、上下の帯が消えて広く使えます。</p><ol class="steps"><li>Safari の共有ボタン（四角から上向きの矢印）を押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面にできた「洋書テラス」を押して開く</li></ol>';
+    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `今の時間（${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `今の季節（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">店内の音楽</h3>${seg('music', { normal: 'ふつう', soft: '小さめ', off: '鳴らさない' }, sound.music)}<h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}`;
     d.innerHTML = `<div class="bar"><h2 id="dlgTitle" tabindex="-1">${head}</h2><button class="back" data-shut>閉じる</button></div>${html}`;
     if (!d.open) d.showModal(); d.scrollTop = 0; d.querySelector('h2').focus({ preventScroll: true });
   }
@@ -5231,11 +5284,11 @@ function createStore(canvas, DATA, opt) {
     else if (s.talk) openClerk('b:about', s.talk);
     else if (s.lang) { setLang(s.lang); say(about ? 'b:about' : 'start'); }
     else if (s.say) { bubble(esc(t.textContent), true); if (s.say === 'start') about = null; say(s.say); }
-    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else { view[k] = v; save('view', view); applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
+    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'music') sound.setMusic(v); else { view[k] = v; save('view', view); applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
   });
   $('#guideFace').src = DATA.clerk.face; $('#ask').onclick = () => openClerk();
-  $('#enter').onclick = () => { sound.set(true); go('entrance'); };
-  $('#enterQuiet').onclick = () => { sound.set(false); go('entrance'); };
+  $('#enter').onclick = () => { sound.set(true); const m = load('music', 'normal'); sound.setMusic(m === 'soft' ? m : 'normal'); go('entrance'); };
+  $('#enterQuiet').onclick = () => { sound.set(false); sound.setMusic('off'); go('entrance'); };
   $('#enterList').onclick = () => { go('entrance'); openDlg('all'); };
   $('#home').onclick = () => go('entrance');
   $('#openList').onclick = () => openDlg('all');
@@ -5244,6 +5297,14 @@ function createStore(canvas, DATA, opt) {
   const refit = () => { layout(); fitScene(); if (!$('#panel').hidden) ($('#chat') || $('.onair') ? shiftScene() : store?.setRegion(region())); };
   const setBig = (on) => { document.documentElement.classList.toggle('big', on); $('#big').textContent = on ? '文字を戻す' : '文字を大きく'; $('#big').setAttribute('aria-pressed', on); save('big', on); refit(); };
   $('#big').onclick = () => setBig(!document.documentElement.classList.contains('big'));
+  // 全画面。iPhone は対応していないので、代わりの方法を案内する
+  const doc = document, rootEl = doc.documentElement, F = $('#full'), fullEl = () => doc.fullscreenElement || doc.webkitFullscreenElement, canFull = doc.fullscreenEnabled || doc.webkitFullscreenEnabled;
+  F.hidden = !(canFull || (/iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone));
+  F.onclick = async () => {
+    if (!canFull) return openDlg('full');
+    try { if (fullEl()) await (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc); else await (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen).call(rootEl); } catch { $('#where').textContent = 'この画面では、全画面にできないようです。Chrome や Safari で開くとできます'; fitScene(); }
+  };
+  for (const n of ['fullscreenchange', 'webkitfullscreenchange']) doc.addEventListener(n, () => { F.innerHTML = fullEl() ? 'もとの<wbr>画面' : '全画面'; refit(); });
   addEventListener('resize', refit);
   // 文字を打つとき、画面の下から出るキーボードに入力欄が隠れないようにする
   const vv = window.visualViewport;
