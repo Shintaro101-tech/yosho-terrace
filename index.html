@@ -54,6 +54,8 @@ nav button[aria-current]{background:var(--yellow);color:var(--navy)}
 #spots button{position:fixed;z-index:2;left:0;top:0;min-height:48px;padding:7px 14px;border-radius:12px;background:var(--paper);color:var(--navy);font-weight:700;font-size:.9rem;line-height:1.35;box-shadow:0 3px 10px #0635;will-change:transform}
 #spots .book{max-width:min(29vw,230px);font-size:clamp(13px,.86rem,19px);padding:7px 9px;overflow-wrap:anywhere;word-break:auto-phrase;text-wrap:balance}
 #spots .go{background:var(--yellow)}
+/* 覆面本の案内は、台の札と重なるので見せない（読み上げ・キーボード用に残す） */
+#spots .unseen{opacity:0;pointer-events:none}#spots .unseen:focus-visible{opacity:1}
 body.intro #spots,body.intro nav,body.intro header,body.intro #guide,body.intro #side,body.holding #side,body.moving #side,body.holding #spots,body.holding #guide,body.holding nav,body.moving #spots{visibility:hidden}
 
 #welcome{position:fixed;z-index:5;left:max(5vw,20px);bottom:max(7vh,24px);width:min(540px,calc(100vw - 40px));max-height:92vh;overflow:auto;padding:30px 32px;border-radius:18px;background:var(--navy);color:#fff}
@@ -4532,11 +4534,12 @@ function createStore(canvas, DATA, opt) {
   function coverOf(b) {
     if (covers[b.id]) return covers[b.id];
     const c = covers[b.id] = { r: .655, users: [], mats: null };
-    const tex = loader.load(b.cover, (t) => { c.r = t.image.width / t.image.height; c.users.forEach((m) => (m.scale.x = c.r / .655)); onImage(); });
-    tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const front = new T.MeshBasicMaterial({ map: tex, toneMapped: false }), sp = std(b.spine); prints.push(front);
-    c.mats = [std('#f4ecd8'), sp, front, sp]; return c;
+    let turn = 0;
+    const load = () => { const my = ++turn, tex = loader.load(b.cover, (t) => { if (my !== turn) return; front.map = t; front.needsUpdate = true; c.r = t.image.width / t.image.height; c.users.forEach((m) => (m.scale.x = c.r / .655)); onImage(); }); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); return tex; };
+    const front = new T.MeshBasicMaterial({ toneMapped: false }), sp = std(b.spine); prints.push(front); front.map = load();
+    c.mats = [std('#f4ecd8'), sp, front, sp]; c.load = load; return c;
   }
+  const recover = (id) => covers[id]?.load(); // 表紙の画像を差し替える
   const geos = {};
   function bookGeo(h) { // 面の順を 紙・背・表・裏 の4組にまとめる
     if (geos[h]) return geos[h];
@@ -4834,7 +4837,7 @@ function createStore(canvas, DATA, opt) {
   onImage = () => (dirty = 3);
   frame(performance.now());
   return {
-    goTo, setSafe, take, drop, shift, visitor, talk: (ms) => (talkUntil = performance.now() + ms), setTime, setSeason, setRadio, radioSpot, meshAt: (id, st) => meshes[id].find((m) => m.userData.station === st), walkTo, face, unwrap, project, bookSpot, turn, V, renderer,
+    goTo, recover, setSafe, take, drop, shift, visitor, talk: (ms) => (talkUntil = performance.now() + ms), setTime, setSeason, setRadio, radioSpot, meshAt: (id, st) => meshes[id].find((m) => m.userData.station === st), walkTo, face, unwrap, project, bookSpot, turn, V, renderer,
     setRegion: (r) => { region = r; dirty = 2; },
     get here() { return here; }, get moving() { return !!move; }, set onTap(f) { onTap = f; }, set onFrame(f) { onFrame = f; },
   };
@@ -4898,9 +4901,11 @@ async function renderBgm(rate, rest = () => {}) {
   // ---- 時間と季節
   const TIMES = { morning: '朝', day: '昼', evening: '夕方', night: '夜' }, SEASONS = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
   const FLOWER = { spring: 'テッポウユリ', summer: 'ハイビスカス', autumn: 'ススキ', winter: '緋寒桜（ひかんざくら）' };
-  const nowTime = () => { const h = new Date().getHours(); return h < 5 ? 'night' : h < 9 ? 'morning' : h < 16 ? 'day' : h < 19 ? 'evening' : 'night'; };
-  const nowSeason = () => { const m = new Date().getMonth() + 1; return m <= 2 || m === 12 ? 'winter' : m <= 5 ? 'spring' : m <= 9 ? 'summer' : 'autumn'; };
-  let view = { time: 'auto', season: 'auto', ...load('view', {}) };
+  // 景色の初めの設定は、見ている場所に関係なく日本の今の時刻と季節（日本は1年中 UTC+9）
+  const japan = () => new Date(Date.now() + 9 * 3600e3), jstNow = () => `${japan().getUTCHours()}:${String(japan().getUTCMinutes()).padStart(2, '0')}`;
+  const nowTime = () => { const h = japan().getUTCHours(); return h < 5 ? 'night' : h < 9 ? 'morning' : h < 16 ? 'day' : h < 19 ? 'evening' : 'night'; };
+  const nowSeason = () => { const m = japan().getUTCMonth() + 1; return m <= 2 || m === 12 ? 'winter' : m <= 5 ? 'spring' : m <= 9 ? 'summer' : 'autumn'; };
+  let view = { time: 'auto', season: 'auto' }; // 自分で変えた景色は、お店を開いている間だけ。次に開くと日本の今に戻る
   const time = () => TIMES[view.time] ? view.time : nowTime(), season = () => SEASONS[view.season] ? view.season : nowSeason();
 
   let store = null;
@@ -4961,7 +4966,7 @@ async function renderBgm(rate, rest = () => {}) {
     entrance: { nav: '入口', icon: ic.entrance, name: '入口', say: 'いらっしゃいませ。床を押すと、そこまで歩けます' },
     table: { nav: '今日の<br>平台', icon: ic.table, name: '今日の平台', say: `今日の特集は「${table.title}」です。来るたびに変わります` },
     shelves: { nav: '棚を<br>選ぶ', icon: ic.shelf },
-    blind: { nav: '覆面本', icon: ic.blind, name: '覆面本の台', say: '題名を隠した本です。書き出しだけで選んでみませんか？' },
+    blind: { nav: '覆面本', icon: ic.blind, name: '覆面本の台', say: '題名を隠した本です。気になる包みを押すと、手に取れます' },
     terrace: { nav: 'テラス', icon: ic.terrace, name: 'テラス', say: '浜辺のテラスです。今日の気分に合う本を探しますか？' },
     horikawa: { name: 'ほりかわ先生の棚', say: 'ほりかわ先生の推し棚です。本を押すと手に取れます' },
     kodato: { name: 'こだと先生の棚', say: 'こだと先生の推し棚です。本を押すと手に取れます' },
@@ -4974,6 +4979,12 @@ async function renderBgm(rate, rest = () => {}) {
   $('#nav').innerHTML = Object.entries(places).filter(([, p]) => p.nav).map(([k, p]) => `<button data-go="${k}"><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${p.icon}</svg><span>${p.nav}</span></button>`).join('');
   const isShelf = (n) => n in WHO || n in S;
 
+  // 手元の版：実際の表紙が届いた本から差し替える。届かない本は、オリジナル表紙のまま
+  for (const b of books) if (b.real) {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { const old = b.cover; b.cover = b.real.src; document.querySelectorAll('img').forEach((x) => { if (x.getAttribute('src') === old) { x.crossOrigin = 'anonymous'; x.src = b.cover; } }); store?.recover(b.id); };
+    im.src = b.real.src;
+  }
   let spots = [], trip = 0;
   function arrive(name) {
     document.querySelectorAll('[data-go]').forEach((b) => b.dataset.go === (isShelf(name) ? 'shelves' : name) ? b.setAttribute('aria-current', 'location') : b.removeAttribute('aria-current'));
@@ -4999,7 +5010,7 @@ async function renderBgm(rate, rest = () => {}) {
     document.documentElement.style.setProperty('--gh', `${$('#guide').offsetHeight}px`); // 案内の文の行数で高さが変わる
     const box = (s) => $(s).getBoundingClientRect(), short = isShort(), side = $('#side').hidden ? null : box('#prev'), low = Math.min(box('#guide').top, side ? side.top : innerHeight);
     free = short ? { l: box('nav').right + 8, r: box('header').left - 8, t: 8, b: low } : { l: 10, r: innerWidth - 10, t: box('header').bottom + 10, b: low };
-    const tall = Math.max(0, ...[...document.querySelectorAll('#spots .book')].map((b) => b.offsetHeight));
+    const tall = Math.max($('#spots .unseen') ? innerHeight * .17 : 0, ...[...document.querySelectorAll('#spots .book')].map((b) => b.offsetHeight)); // 覆面本は、台の看板が隠れないだけ空ける
     store.setSafe({ ...free, b: free.b - tall - 14 });
   }
   const go = (name) => name === 'shelves' ? openDlg('shelves') : walk(name, () => { fitScene(); return store.goTo(name); });
@@ -5012,7 +5023,7 @@ async function renderBgm(rate, rest = () => {}) {
     const V = store.V;
     if (name === 'table') table.ids.forEach((id) => add(esc(jaName(book[id])), 'book', store.bookSpot(id, 'table'), () => openBook(id)));
     if (isShelf(name)) books.filter((b) => homeOf(b) === name).forEach((b) => add(SHORT[b.id] || esc(jaName(b)), 'book' + (b.classic ? ' small' : ''), store.bookSpot(b.id, name), () => openBook(b.id)));
-    if (name === 'blind') blind.forEach((id, i) => add(opened.has(id) ? esc(jaName(book[id])) : `${'左中右'[i]}の包みを手に取る`, 'book', store.bookSpot(id, 'blind'), () => openBlind(id)));
+    if (name === 'blind') blind.forEach((id, i) => add(opened.has(id) ? esc(jaName(book[id])) : `${'左中右'[i]}の包みを手に取る`, 'unseen', store.bookSpot(id, 'blind'), () => openBlind(id)));
     if (name === 'entrance') {
       add('古いラジオ', 'go', V(3.5, .6, -2.35), openRadio);
       add('浜辺のテラスに出る', 'go', V(-.3, 2.15, -4), () => go('terrace'));
@@ -5099,7 +5110,8 @@ async function renderBgm(rate, rest = () => {}) {
       <h3 class="sec">となりに、こんな本が</h3>${row(near(b))}
       <h3 class="sec">意外なつながり</h3><p class="why">${esc(b.linkWhy)}</p>${row(book[b.link])}
       ${usedBox(b.used)}
-      ${wishBtn(id)}`;
+      ${wishBtn(id)}
+      ${b.real ? link(b.real.page, '表紙の画像：Open Library') : ''}`;
   }
   async function openBook(id, mesh) {
     const b = book[id];
@@ -5325,12 +5337,12 @@ async function renderBgm(rate, rest = () => {}) {
     if (kind === 'all') html = ['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<h3 class="sec">${places[k].name}</h3><div class="rows">${books.filter((b) => homeOf(b) === k).map(row).join('')}</div>`).join('');
     if (kind === 'shelves') html = `<div class="shelves">${['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<button data-shelf="${k}"><span class="mini">${books.filter((b) => homeOf(b) === k).slice(0, 3).map((b) => `<img src="${b.cover}" alt="">`).join('')}</span><strong>${places[k].name}</strong></button>`).join('')}</div>`;
     if (kind === 'full') html = '<p class="desc">iPhone では、ホーム画面に追加すると、上下の帯が消えて広く使えます。</p><ol class="steps"><li>Safari の共有ボタン（四角から上向きの矢印）を押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面にできた「洋書テラス」を押して開く</li></ol>';
-    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `今の時間（${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `今の季節（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">店内の音楽</h3>${seg('music', { normal: 'ふつう', soft: '小さめ', off: '鳴らさない' }, sound.music)}<h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}`;
+    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `日本の今（${jstNow()}・${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `日本の今（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">店内の音楽</h3>${seg('music', { normal: 'ふつう', soft: '小さめ', off: '鳴らさない' }, sound.music)}<h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}`;
     d.innerHTML = `<div class="bar"><h2 id="dlgTitle" tabindex="-1">${head}</h2><button class="back" data-shut>閉じる</button></div>${html}`;
     if (!d.open) d.showModal(); d.scrollTop = 0; d.querySelector('h2').focus({ preventScroll: true });
   }
   function applyView() { store?.setTime(time()); store?.setSeason(season()); }
-  setInterval(() => { if (view.time === 'auto' && time() !== applied) { applied = time(); applyView(); } }, 60000); let applied = time();
+  let applied = time() + season(); setInterval(() => { const n = time() + season(); if (n !== applied) { applied = n; applyView(); } }, 30000);
   const count = () => ($('#wishCount').textContent = wish.length);
   const shutDlg = () => { if ($('#dlg').open) $('#dlg').close(); };
   document.addEventListener('click', (e) => {
@@ -5355,7 +5367,7 @@ async function renderBgm(rate, rest = () => {}) {
     else if (s.talk) openClerk('b:about', s.talk);
     else if (s.lang) { setLang(s.lang); say(about ? 'b:about' : 'start'); }
     else if (s.say) { bubble(esc(t.textContent), true); if (s.say === 'start') about = null; say(s.say); }
-    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'music') sound.setMusic(v); else { view[k] = v; save('view', view); applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
+    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'music') sound.setMusic(v); else { view[k] = v; applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
   });
   $('#guideFace').src = DATA.clerk.face; $('#ask').onclick = () => openClerk();
   $('#enter').onclick = () => { sound.set(true); const m = load('music', 'normal'); sound.setMusic(m === 'soft' ? m : 'normal'); go('entrance'); };
