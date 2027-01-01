@@ -5616,7 +5616,7 @@ async function renderBgm(rate, rest = () => {}) {
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !canWalk()) return;
     if (MOVE[e.code]) { down.add(e.code); e.preventDefault(); }
     else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') down.add(e.code);
-    else if (e.key === 'Enter' && aimed && (e.target === body || e.target === $('#scene'))) { e.preventDefault(); if (!e.repeat) aimed.b.click(); }
+    else if (e.key === 'Enter' && aimed && (e.target === body || e.target === $('#scene'))) { e.preventDefault(); if (!e.repeat) aimed.run(); }
   });
   if (store) {
     store.onDrive = () => {
@@ -5633,18 +5633,20 @@ async function renderBgm(rate, rest = () => {}) {
     };
   }
   const AREA = { in: places.free.say, deck: places.terrace.say, sand: places.beach.say, water: '波打ち際です。沖縄の海を、のんびりながめてください' };
-  function look() { // 今いる場所の案内と、目の前の本を手に取るボタン
+  function look() { // 今いる場所の案内と、目の前の店員・ラジオのボタン。本には札を出さない（押せば取れる。Enter でも取れる）
     if (!store || store.here !== 'free' || !canWalk()) return;
     const a = store.area(); if (a !== lastArea) { lastArea = a; $('#where').textContent = AREA[a]; }
     fitScene(true);
     const f = store.moving ? null : store.facing(), key = f ? (f.clerk ? 'clerk' : f.radio ? 'radio' : f.mesh.uuid + !!f.wrapped) : '';
     if (key === (aimed?.key || '')) return;
-    if (aimed) { aimed.b.remove(); spots = spots.filter((s) => s.b !== aimed.b); aimed = null; }
+    if (aimed) { aimed.b?.remove(); spots = spots.filter((s) => s.b !== aimed.b); aimed = null; }
     if (!f) return;
-    const b = document.createElement('button'), name = f.clerk ? '店員エマに相談する' : f.radio ? '古いラジオ' : f.wrapped ? '包みを手に取る' : `${esc(jaName(book[f.id]))}<br>を手に取る`;
-    b.className = 'go aim'; b.innerHTML = name + (touch ? '' : '<small>Enter キー</small>');
-    b.onclick = () => { if (f.clerk) openClerk(); else if (f.radio) openRadio(); else if (f.station === 'blind') openBlind(f.id); else openBook(f.id, f.mesh); };
-    $('#spots').append(b); spots.push({ b, v: f.at }); aimed = { key, b };
+    const run = () => { if (f.clerk) openClerk(); else if (f.radio) openRadio(); else if (f.station === 'blind') openBlind(f.id); else openBook(f.id, f.mesh); };
+    aimed = { key, run };
+    if (!f.clerk && !f.radio) return;
+    const b = aimed.b = document.createElement('button');
+    b.className = 'go aim'; b.innerHTML = (f.clerk ? '店員エマに相談する' : '古いラジオ') + (touch ? '' : '<small>Enter キー</small>'); b.onclick = run;
+    $('#spots').append(b); spots.push({ b, v: f.at });
   }
   setInterval(look, 160);
   const touch = matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
