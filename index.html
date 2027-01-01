@@ -140,7 +140,7 @@ details{margin:14px 0;border-radius:12px;background:var(--sage)}summary{padding:
 .langs,.seg{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.seg{margin-top:0}
 .langs button,.seg button{flex:1 1 auto;min-height:52px;padding:6px 14px;border:2px solid var(--navy);border-radius:12px;font-weight:700}
 .langs [aria-pressed=true],.seg [aria-pressed=true]{background:var(--navy);color:#fff}
-.msg .hear{display:block;background:var(--paper)}
+
 .shelves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px;margin-top:10px}
 .shelves button{padding:14px;border-radius:14px;background:var(--sage);text-align:center}.shelves button:hover{background:var(--yellow)}
 .shelves strong{display:block;margin-top:8px;font-size:1.08rem}.mini{display:flex;justify-content:center;gap:8px}.mini img{width:30%;height:112px;object-fit:contain}
@@ -5507,6 +5507,7 @@ async function renderWaves(rate, rest = () => {}) {
   // 書いてもらった質問は、中継サーバー（worker/）を通して AI のエマが答える。
   // つながらないとき・1日の上限に届いたときは、用意した答えで返す
   let past = [], asking = null, rest = false;
+  if (location.protocol === 'file:') DATA.chat = ''; // 手元の版は、AI の入口が受け付けない
   const chatNote = () => { const n = $('#talkNote'); if (n) n.textContent = !DATA.chat ? 'エマは、用意した答えの中からお返事します。' : rest ? '今日はたくさんお話ししたので、ここからは用意した答えでお返事します。' : '書いた質問には、AIのエマがお返事します。まちがえることもあります。お名前や住所などは書かないでください。'; };
   async function ask(v) {
     bubble(esc(v), true); const key = understand(v); past.push({ me: true, text: v });
@@ -5529,7 +5530,7 @@ async function renderWaves(rate, rest = () => {}) {
   function show(n, choices) {
     const text = n.say[lang], en = lang === 'en'; past.push({ me: false, text });
     if (asking) { asking = null; document.querySelector('.msg.wait')?.remove(); $('#talkForm button').disabled = false; } // 待つ間に、ほかのボタンを押した
-    const d = bubble(en ? `<span lang="en">${esc(text)}</span><small>${esc(n.say.ja)}</small>${canSpeak ? `<button class="hear" data-speak="${esc(text)}">英語を聞く</button>` : ''}` : esc(text)); store?.talk(Math.min(4500, text.length * (en ? 55 : 80)));
+    const d = bubble(en ? `<span lang="en">${esc(text)}</span><small>${esc(n.say.ja)}</small>` : esc(text)); store?.talk(Math.min(4500, text.length * (en ? 55 : 80)));
     if (n.html) d.insertAdjacentHTML('beforeend', n.html);
     if (n.ids?.length) { const r = document.createElement('div'); r.className = 'rows'; r.innerHTML = n.ids.map((id) => row(book[id])).join(''); $('#chat').append(r); }
     $('#choices').innerHTML = choices;
@@ -5631,7 +5632,6 @@ async function renderWaves(rate, rest = () => {}) {
     else if (s.wish) { wish = wish.includes(s.wish) ? wish.filter((x) => x !== s.wish) : [...wish, s.wish]; save('wish', wish); count(); t.outerHTML = wishBtn(s.wish); $(`[data-wish="${s.wish}"]`).focus(); }
     else if (s.hear) speak(book[s.hear].title);
     else if (s.first) speak(book[s.first].first);
-    else if (s.speak) speak(s.speak, .9);
     else if (s.face) { const b = s.face === 'back'; store.face(s.face); s.face = b ? 'front' : 'back'; t.textContent = b ? '表紙に戻す' : '裏返して、あらすじを見る'; t.setAttribute('aria-pressed', b); sound.pick(); }
     else if (s.clip) playClip(s.clip);
     else if (s.tape) tapeKey(s.tape);
