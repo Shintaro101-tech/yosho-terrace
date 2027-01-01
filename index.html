@@ -5312,7 +5312,6 @@ async function renderWaves(rate, rest = () => {}) {
       ${b.sub ? `<p class="sub" lang="en">${esc(b.sub)}</p>` : ''}
       <p class="kana">${esc(b.kana)}</p>
       <p class="author"><span lang="en">${esc(b.author)}</span>${b.trans ? `（${esc(b.trans)}）` : ''}</p>
-      ${canSpeak ? `<button class="hear" data-hear="${id}">題名を英語で聞く</button>` : ''}
       <div class="look">${store ? '<button data-face="back" aria-pressed="false">裏返して、あらすじを見る</button>' : ''}
         ${clipOf(id) ? `<button class="clip" data-clip="${id}">${clipText(id)}</button>` : ''}
         ${b.paras ? `<button class="read" data-read="${id}">最初のページを読む</button>` : ''}
@@ -5630,7 +5629,6 @@ async function renderWaves(rate, rest = () => {}) {
     else if (s.shelf) { shutDlg(); go(s.shelf); }
     else if (s.book) { shutDlg(); openBook(s.book); }
     else if (s.wish) { wish = wish.includes(s.wish) ? wish.filter((x) => x !== s.wish) : [...wish, s.wish]; save('wish', wish); count(); t.outerHTML = wishBtn(s.wish); $(`[data-wish="${s.wish}"]`).focus(); }
-    else if (s.hear) speak(book[s.hear].title);
     else if (s.first) speak(book[s.first].first);
     else if (s.face) { const b = s.face === 'back'; store.face(s.face); s.face = b ? 'front' : 'back'; t.textContent = b ? '表紙に戻す' : '裏返して、あらすじを見る'; t.setAttribute('aria-pressed', b); sound.pick(); }
     else if (s.clip) playClip(s.clip);
