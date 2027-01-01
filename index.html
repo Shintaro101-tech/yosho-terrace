@@ -5060,6 +5060,34 @@ async function renderBgm(rate, rest = () => {}) {
   return [L, R];
 }
 </script>
+<script>// 洋書テラスの波の音。録音は使わず、計算で作る。遠浅の浜の小さな波が、寄せて、さーっと引いて、静かになるのをくり返す
+// 低いうなりが鳴り続けると強い風に聞こえるので、低い音は削り、波と波の間はほとんど無音にする
+async function renderWaves(rate, rest = () => {}) {
+  const SEC = 66, len = SEC * rate, out = [new Float32Array(len), new Float32Array(len)];
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, co = (hz) => 1 - Math.exp(-2 * Math.PI * hz / rate);
+  // [寄せ始める秒, 大きさ, 左右（0〜1）]
+  const sets = [[.5, .8, .42], [8.6, 1, .6], [17.8, .62, .35], [25, .9, .52], [34.4, .7, .66], [42, 1, .44], [51.2, .58, .58], [58, .82, .38]];
+  for (const [at, big, pan] of sets) {
+    const up = 2.3 + rnd() * .5, tail = 1.5 + big * .5, total = Math.round((up + tail * 4.6) * rate), start = Math.round(at * rate);
+    for (let c = 0; c < 2; c++) {
+      const side = .55 + .9 * (c ? pan : 1 - pan), hi = co(230); let a = 0, b = 0, d = 0, h1 = 0, h2 = 0, pop = 0, pl = 0;
+      for (let i = 0; i < total; i++) {
+        const t = i / rate, x = t / up, back = Math.max(0, t - up);
+        const env = (x < 1 ? (.5 - .5 * Math.cos(Math.PI * x)) ** 1.5 : Math.exp(-back / tail)) * Math.min(1, (total - i) / (rate * .8)); // ゆっくり寄せ、長く引く
+        const f = co(x < 1 ? 480 + 1150 * x * x : 700 + 930 * Math.exp(-back / 1.3)), n = rnd() * 2 - 1; // 寄せるほど明るく、引くほど丸い音に
+        a += f * (n - a); b += f * (a - b); d += f * (b - d); h1 += hi * (d - h1); h2 += hi * (d - h1 - h2);
+        if (rnd() < 90 / rate * (x < .8 ? 0 : Math.exp(-back / 2.2))) pop = (rnd() * 2 - 1) * .5; // 引くときに、泡がはじける小さな音
+        pop *= .93; pl += .45 * (pop - pl);
+        out[c][(start + i) % len] += side * big * ((d - h1 - h2) * env + pl * .05);
+      }
+      await rest();
+    }
+  }
+  let e = 0; for (const ch of out) for (const v of ch) e += v * v;
+  const k = .08 / Math.sqrt(e / len / 2); for (const ch of out) for (let i = 0; i < len; i++) ch[i] = Math.tanh(ch[i] * k);
+  return out;
+}
+</script>
 <script>{
   const $ = (s) => document.querySelector(s), body = document.body;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -5098,11 +5126,7 @@ async function renderBgm(rate, rest = () => {}) {
     function start() {
       a = new (window.AudioContext || window.webkitAudioContext)(); out = a.createGain(); out.gain.value = 0; out.connect(a.destination); mg = a.createGain(); mg.gain.value = 0; mg.connect(a.destination);
       wave = a.createGain(); wave.connect(out); bugs = a.createGain(); bugs.gain.value = 0; bugs.connect(out);
-      const buf = noise(7); // 寄せては返す波：速さの違う2つを重ねる
-      for (const [f, sp, depth] of [[520, .085, .3], [1100, .061, .16]]) {
-        const s = a.createBufferSource(), lp = a.createBiquadFilter(), g = a.createGain(), o = a.createOscillator(), k = a.createGain();
-        s.buffer = buf; s.loop = true; lp.type = 'lowpass'; lp.frequency.value = f; g.gain.value = depth; o.frequency.value = sp; k.gain.value = depth * .75; o.connect(k).connect(g.gain); s.connect(lp).connect(g).connect(wave); s.start(0, Math.random() * 6); o.start();
-      }
+      renderWaves(24000, () => new Promise((r) => setTimeout(r, 4))).then((ch) => { const b = a.createBuffer(2, ch[0].length, 24000), s = a.createBufferSource(); ch.forEach((d, i) => b.getChannelData(i).set(d)); s.buffer = b; s.loop = true; s.connect(wave); s.start(); }); // src/waves.js
     }
     function chirp() { // 夜の虫
       if (!on || a.state !== 'running' || time() !== 'night') return;
