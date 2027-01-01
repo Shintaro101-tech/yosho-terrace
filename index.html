@@ -5125,7 +5125,7 @@ async function renderWaves(rate, rest = () => {}) {
     const noise = (sec) => { const b = a.createBuffer(1, a.sampleRate * sec, a.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = (l + .04 * (Math.random() * 2 - 1)) / 1.04; d[i] = l * 6; } return b; };
     function start() {
       a = new (window.AudioContext || window.webkitAudioContext)(); out = a.createGain(); out.gain.value = 0; out.connect(a.destination); mg = a.createGain(); mg.gain.value = 0; mg.connect(a.destination);
-      wave = a.createGain(); wave.connect(out); bugs = a.createGain(); bugs.gain.value = 0; bugs.connect(out);
+      wave = a.createGain(); wave.gain.value = .42; wave.connect(out); /* 音楽の後ろで、うっすら聞こえる大きさ */ bugs = a.createGain(); bugs.gain.value = 0; bugs.connect(out);
       renderWaves(24000, () => new Promise((r) => setTimeout(r, 4))).then((ch) => { const b = a.createBuffer(2, ch[0].length, 24000), s = a.createBufferSource(); ch.forEach((d, i) => b.getChannelData(i).set(d)); s.buffer = b; s.loop = true; s.connect(wave); s.start(); }); // src/waves.js
     }
     function chirp() { // 夜の虫
@@ -5166,8 +5166,9 @@ async function renderWaves(rate, rest = () => {}) {
     terrace: '<path d="M3 13C5 6 10 4 15 4s10 2 12 9zM15 4v22M8 26h14"/>',
   };
   const S = DATA.shelves;
+  const keys = matchMedia('(hover:hover) and (pointer:fine)').matches; // PC：キーボードでも歩けることを案内する
   const places = {
-    entrance: { nav: '入口', icon: ic.entrance, name: '入口', say: 'いらっしゃいませ。床を押すと、そこまで歩けます' },
+    entrance: { nav: '入口', icon: ic.entrance, name: '入口', say: keys ? 'いらっしゃいませ。床を押すか、十字キー（↑↓←→）で自由に歩けます' : 'いらっしゃいませ。床を押すと、そこまで歩けます' },
     table: { nav: '今日の<br>平台', icon: ic.table, name: '今日の平台', say: `今日の特集は「${table.title}」です。来るたびに変わります` },
     shelves: { nav: '棚を<br>選ぶ', icon: ic.shelf },
     blind: { nav: '覆面本', icon: ic.blind, name: '覆面本の台', say: '題名を隠した本です。気になる包みを押すと、手に取れます' },
@@ -5177,7 +5178,7 @@ async function renderWaves(rate, rest = () => {}) {
     horikawa: { name: 'ほりかわ先生の棚', say: 'ほりかわ先生の推し棚です。本を押すと手に取れます' },
     kodato: { name: 'こだと先生の棚', say: 'こだと先生の推し棚です。本を押すと手に取れます' },
     counter: { name: 'カウンター', say: 'こちらのカウンターで、ご案内しています' },
-    free: { name: '店内', say: '気になる本を押すと、手に取れます。床を押すと歩けます' },
+    free: { name: '店内', say: keys ? '気になる本を押すと、手に取れます。床を押すか、十字キー（↑↓←→）で自由に歩けます' : '気になる本を押すと、手に取れます。床を押すと歩けます' },
     ...Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { name: s.name, say: s.say }])),
   };
   // 店内を時計回りに歩く順。右を押すと、画面の右にある次の棚へ進む
