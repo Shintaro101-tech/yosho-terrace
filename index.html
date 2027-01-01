@@ -5476,7 +5476,7 @@ async function renderWaves(rate, rest = () => {}) {
       <div class="chat" id="chat" role="log"></div><div class="choices" id="choices"></div>
       <form id="talkForm"><input id="talkText" maxlength="120" autocomplete="off"><button>聞く</button></form><p class="note" id="talkNote"></p>`);
     $('#talkForm').onsubmit = (e) => { e.preventDefault(); const v = $('#talkText').value.trim(); if (!v || asking) return; $('#talkText').value = ''; ask(v); };
-    past = []; asking = null; chatNote();
+    past = []; carded.clear(); asking = null; chatNote();
     shiftScene(); setLang(lang); say(node);
   }
   let trans = load('trans', false); // 英語で話すときの日本語訳。はじめは出さない
@@ -5515,6 +5515,7 @@ async function renderWaves(rate, rest = () => {}) {
   // 書いてもらった質問は、中継サーバー（worker/）を通して AI のエマが答える。
   // つながらないとき・1日の上限に届いたときは、用意した答えで返す
   let past = [], asking = null, rest = false;
+  const carded = new Set(); // この会話でもう画像を見せた本。AI の返事には題名が入るので、同じ画像はくり返さない
   if (location.protocol === 'file:') DATA.chat = ''; // 手元の版は、AI の入口が受け付けない
   const chatNote = () => { const n = $('#talkNote'); if (n) n.textContent = !DATA.chat ? 'エマは、用意した答えの中からお返事します。' : rest ? '今日はたくさんお話ししたので、ここからは用意した答えでお返事します。' : '書いた質問には、AIのエマがお返事します。まちがえることもあります。お名前や住所などは書かないでください。'; };
   async function ask(v) {
@@ -5531,7 +5532,7 @@ async function renderWaves(rate, rest = () => {}) {
     asking = null; wait.remove(); $('#talkForm button').disabled = false; chatNote();
     if (!a) return say(key);
     if (a.books.length === 1) about = a.books[0];
-    show({ say: { ja: lang === 'en' ? a.ja : a.say, en: a.say }, ids: a.books }, a.next.map((t) => `<button class="choice" data-ask="${esc(t)}"${lang === 'en' ? ' lang="en"' : ''}>${esc(t)}</button>`).join('') + choice([START, 'start']));
+    show({ say: { ja: lang === 'en' ? a.ja : a.say, en: a.say }, ids: a.books.filter((id) => !carded.has(id)) }, a.next.map((t) => `<button class="choice" data-ask="${esc(t)}"${lang === 'en' ? ' lang="en"' : ''}>${esc(t)}</button>`).join('') + choice([START, 'start']));
   }
   const choice = ([l, to]) => `<button class="choice" data-say="${to}"${lang === 'en' ? ' lang="en"' : ''}>${esc(l[lang])}</button>`;
   function say(key) { const n = nodeOf(key); show(n, [...(n.ask || []), ...(key === 'start' ? [] : [[START, 'start']])].map(choice).join('')); }
@@ -5541,7 +5542,7 @@ async function renderWaves(rate, rest = () => {}) {
     speakOut(); // 前の返事が途中なら、先に全部出す
     const first = !$('#chat').children.length, d = bubble(`<span class="sr"${en ? ' lang="en"' : ''}>${esc(text)}</span><span class="typed" aria-hidden="true"></span>${en ? `<small>${esc(n.say.ja)}</small>` : ''}`), later = [...d.querySelectorAll('small')];
     if (n.html) { d.insertAdjacentHTML('beforeend', n.html); later.push(d.lastElementChild); }
-    if (n.ids?.length) { const r = document.createElement('div'); r.className = 'rows'; r.innerHTML = n.ids.map((id) => row(book[id])).join(''); $('#chat').append(r); later.push(r); }
+    if (n.ids?.length) { n.ids.forEach((id) => carded.add(id)); const r = document.createElement('div'); r.className = 'rows'; r.innerHTML = n.ids.map((id) => row(book[id])).join(''); $('#chat').append(r); later.push(r); }
     $('#choices').innerHTML = choices; later.push($('#choices'));
     if (!first) d.scrollIntoView({ block: 'center' });
     typeOut(d, text, en, later);
@@ -5673,7 +5674,7 @@ async function renderWaves(rate, rest = () => {}) {
     else if (s.unwrap) unwrap(s.unwrap);
     else if (s.talk) openClerk('b:about', s.talk);
     else if (s.lang) { setLang(s.lang); say(about ? 'b:about' : 'start'); }
-    else if (s.say) { bubble(esc(t.textContent), true); past.push({ me: true, text: t.textContent }); if (s.say === 'start') { about = null; past = []; } say(s.say); }
+    else if (s.say) { bubble(esc(t.textContent), true); past.push({ me: true, text: t.textContent }); if (s.say === 'start') { about = null; past = []; carded.clear(); } say(s.say); }
     else if ('trans' in s) { trans = !trans; save('trans', trans); setTrans(); }
     else if (s.ask) { if (!asking) ask(s.ask); }
     else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'voice') { sound.voice = v === 'on'; sound.blip(); } else if (k === 'music') sound.setMusic(v); else { view[k] = v; applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
