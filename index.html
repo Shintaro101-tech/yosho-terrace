@@ -266,6 +266,7 @@ header{flex-wrap:wrap}
 .trans{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:8px;padding:4px 6px;background:none;color:inherit;font-weight:700}.trans[hidden]{display:none}
 .trans i{width:46px;height:26px;border-radius:13px;background:#8a949b;position:relative;flex:none}.trans i::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
 .trans[aria-pressed=true] i{background:var(--navy)}.trans[aria-pressed=true] i::after{left:23px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}.rest,.later{visibility:hidden}.msg{position:relative}
 </style>
 </head>
 <body class="intro">
@@ -4729,10 +4730,10 @@ function createStore(canvas, DATA, opt) {
   const looks = { normal: pic(DATA.clerk.normal), blink: pic(DATA.clerk.blink), talk: pic(DATA.clerk.talk) };
   const clerk = new T.Mesh(new T.PlaneGeometry(1.06, 1.06), new T.MeshBasicMaterial({ map: looks.normal, transparent: true, alphaTest: .4, toneMapped: false }));
   clerk.position.set(3.22, 1.3, ZB + .53); scene.add(clerk);
-  let talkUntil = 0;
+  let talkUntil = 0, chatUntil = 0; // 口を開けておく時刻。開け閉めは、話す音に合わせて app.js が決める
   function animateClerk(now) {
     clerk.rotation.y = Math.atan2(cur.pos.x - clerk.position.x, cur.pos.z - clerk.position.z); // いつもお客さんの方を向く
-    const k = now < talkUntil && now % 260 < 130 ? 'talk' : now % 4200 < 150 ? 'blink' : 'normal';
+    const k = now < talkUntil ? 'talk' : now % 4200 < 150 ? 'blink' : 'normal';
     if (clerk.material.map !== looks[k]) { clerk.material.map = looks[k]; dirty = Math.max(dirty, 1); }
   }
   // ---- 先生の来店（見本）。本人の写真や絵ができるまでの仮の姿
@@ -4988,7 +4989,7 @@ function createStore(canvas, DATA, opt) {
     if (document.hidden) return;
     animateClerk(now); animateGuest(now);
     const busy = driveBy(now) || move || held || drag || dirty > 0;
-    if (!busy && (reduce.matches || now - last < (cur.pos.z < ZB - 2 ? 40 : 90))) return; // 止まっている間は省エネ
+    if (!busy && now > chatUntil && (reduce.matches || now - last < (cur.pos.z < ZB - 2 ? 40 : 90))) return; // 止まっている間は省エネ
     last = now; if (dirty > 0) dirty--;
     if (move) {
       const t = Math.min(1, (now - move.t0) / move.ms), k = ease(Math.max(0, t)), a = move.from, b = move.to;
@@ -5021,7 +5022,7 @@ function createStore(canvas, DATA, opt) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) dirty = 3; });
   frame(performance.now());
   return {
-    goTo, recover, setSafe, take, drop, shift, visitor, talk: (ms) => (talkUntil = performance.now() + ms), setTime, setSeason, setRadio, radioSpot, meshAt: (id, st) => meshes[id].find((m) => m.userData.station === st), walkTo, face, unwrap, project, bookSpot, turn, V, renderer,
+    goTo, recover, setSafe, take, drop, shift, visitor, talk: (ms) => { talkUntil = performance.now() + ms; chatUntil = talkUntil + 300; }, setTime, setSeason, setRadio, radioSpot, meshAt: (id, st) => meshes[id].find((m) => m.userData.station === st), walkTo, face, unwrap, project, bookSpot, turn, V, renderer,
     setRegion: (r) => { region = r; dirty = 2; },
     facing, area, get at() { return [cur.pos.x, cur.pos.y, cur.pos.z, cur.yaw + yawOff]; }, set onDrive(f) { onDrive = f; }, set onLeave(f) { onLeave = f; },
     get here() { return here; }, get moving() { return !!move; }, set onTap(f) { onTap = f; }, set onFrame(f) { onFrame = f; },
@@ -5158,8 +5159,16 @@ async function renderWaves(rate, rest = () => {}) {
     }
     if ('speechSynthesis' in window) setInterval(() => { const s = speechSynthesis.speaking; if (a && s !== ducked) { ducked = s; level(.2); }  if (s !== duckSeen) { duckSeen = s; onDuck(s); } }, 200); // 英語の読み上げ中は、音楽を小さくする
     const brush = (f0, f1, len, vol) => { if (!on || !a) return; const t = a.currentTime, s = a.createBufferSource(), bp = a.createBiquadFilter(), g = a.createGain(); s.buffer = noise(len + .1); bp.type = 'bandpass'; bp.Q.value = .8; bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + len); g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(vol, t + len * .35); g.gain.exponentialRampToValueAtTime(.001, t + len); s.connect(bp).connect(g).connect(out); s.start(); };
+    // エマが話すときの小さな音。木琴のような丸い音を、高さを少しずつ変えて鳴らす
+    let voice = load('voice', true), lastNote = 0; const NOTES = [392, 440, 494, 523, 587];
+    const blip = (up) => {
+      if (!on || !voice || !a || a.state !== 'running') return;
+      let n; do n = Math.floor(Math.random() * NOTES.length); while (n === lastNote); lastNote = n;
+      const t = a.currentTime + .005, f = NOTES[n] * (up ? 1.26 : 1);
+      for (const [k, vol, len] of [[1, .12, .085], [3.9, .02, .03]]) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + len); o.connect(g).connect(a.destination); o.start(t); o.stop(t + len + .01); }
+    };
     document.addEventListener('visibilitychange', () => { if (a && (on || music !== 'off')) document.hidden ? a.suspend() : a.resume(); });
-    return { set, setMusic, tune, set onDuck(f) { onDuck = f; }, get music() { return music; }, get on() { return on; }, page: () => brush(1400, 4200, .38, 2.2), pick: () => brush(500, 1300, .22, 1.4), tear: () => { brush(2500, 5200, .5, 3); }, radio: () => { brush(900, 3800, .55, 1.6); setTimeout(() => brush(3400, 1100, .45, 1.2), 480); } };
+    return { set, setMusic, tune, blip, get voice() { return voice; }, set voice(v) { voice = v; save('voice', v); }, set onDuck(f) { onDuck = f; }, get music() { return music; }, get on() { return on; }, page: () => brush(1400, 4200, .38, 2.2), pick: () => brush(500, 1300, .22, 1.4), tear: () => { brush(2500, 5200, .5, 3); }, radio: () => { brush(900, 3800, .55, 1.6); setTimeout(() => brush(3400, 1100, .45, 1.2), 480); } };
   })();
 
   // ---- 場所
@@ -5529,11 +5538,36 @@ async function renderWaves(rate, rest = () => {}) {
   function show(n, choices) {
     const text = n.say[lang], en = lang === 'en'; past.push({ me: false, text });
     if (asking) { asking = null; document.querySelector('.msg.wait')?.remove(); $('#talkForm button').disabled = false; } // 待つ間に、ほかのボタンを押した
-    const d = bubble(en ? `<span lang="en">${esc(text)}</span><small>${esc(n.say.ja)}</small>` : esc(text)); store?.talk(Math.min(4500, text.length * (en ? 55 : 80)));
-    if (n.html) d.insertAdjacentHTML('beforeend', n.html);
-    if (n.ids?.length) { const r = document.createElement('div'); r.className = 'rows'; r.innerHTML = n.ids.map((id) => row(book[id])).join(''); $('#chat').append(r); }
-    $('#choices').innerHTML = choices;
-    if ($('#chat').children.length > 1) d.scrollIntoView({ block: 'center' });
+    speakOut(); // 前の返事が途中なら、先に全部出す
+    const first = !$('#chat').children.length, d = bubble(`<span class="sr"${en ? ' lang="en"' : ''}>${esc(text)}</span><span class="typed" aria-hidden="true"></span>${en ? `<small>${esc(n.say.ja)}</small>` : ''}`), later = [...d.querySelectorAll('small')];
+    if (n.html) { d.insertAdjacentHTML('beforeend', n.html); later.push(d.lastElementChild); }
+    if (n.ids?.length) { const r = document.createElement('div'); r.className = 'rows'; r.innerHTML = n.ids.map((id) => row(book[id])).join(''); $('#chat').append(r); later.push(r); }
+    $('#choices').innerHTML = choices; later.push($('#choices'));
+    if (!first) d.scrollIntoView({ block: 'center' });
+    typeOut(d, text, en, later);
+  }
+  // 返事を1文字ずつ出し、話す音と口の動きを合わせる。文の切れ目で一息つき、長い返事でも4秒ほどで終わる。
+  // まだ出ていない文字も場所だけ取っておくので、行は動かない。押すと、残りがすぐに全部出る
+  let speakOut = () => {};
+  function typeOut(d, text, en, later) {
+    const box = d.querySelector('.typed'), ch = [...text], at = []; let t = 0;
+    for (const [i, c] of ch.entries()) { at.push(t); const end = i === ch.length - 1; t += end ? 0 : /[。！？!?]/.test(c) || (c === '.' && ch[i + 1] === ' ') ? 260 : /[、,…]/.test(c) ? 130 : en ? 26 : 48; }
+    const k = Math.min(1, 4000 / (t || 1)), quiet = matchMedia('(prefers-reduced-motion: reduce)').matches, asks = /[？?]$/.test(text);
+    later.forEach((x) => x.classList.add('later'));
+    let shown = 0, sung = -1e3, timer = 0; const t0 = performance.now(), rest = document.createElement('span'), seen = document.createTextNode(''); rest.className = 'rest'; box.append(seen, rest);
+    const draw = (n) => { shown = n; seen.data = ch.slice(0, n).join(''); rest.textContent = ch.slice(n).join(''); };
+    const done = () => { clearInterval(timer); draw(ch.length); later.forEach((x) => x.classList.remove('later')); d.onclick = null; speakOut = () => {}; };
+    const tick = () => {
+      if (!d.isConnected) return done();
+      const now = performance.now() - t0; let n = shown; while (n < ch.length && at[n] * k <= now) n++;
+      if (n > shown) {
+        const said = /[^\s。、！？!?.,…『』「」（）()’'"“”-]/.test(ch.slice(shown, n).join('')); draw(n);
+        if (said && now - sung >= 150) { sung = now; sound.blip(asks && n > ch.length - 4); store?.talk(85); }
+      }
+      if (shown >= ch.length) done();
+    };
+    speakOut = done; draw(0); if (quiet) return done();
+    d.onclick = (e) => { if (!e.target.closest('a,button')) done(); }; timer = setInterval(tick, 24); tick();
   }
 
   // ---- 最初のページを読む。段組みで紙のページに分け、横にめくる
@@ -5611,7 +5645,7 @@ async function renderWaves(rate, rest = () => {}) {
     if (kind === 'all') html = ['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<h3 class="sec">${places[k].name}</h3><div class="rows">${books.filter((b) => homeOf(b) === k).map(row).join('')}</div>`).join('');
     if (kind === 'shelves') html = `<div class="shelves">${['horikawa', 'kodato', ...Object.keys(S)].map((k) => `<button data-shelf="${k}"><span class="mini">${books.filter((b) => homeOf(b) === k).slice(0, 3).map((b) => `<img src="${b.cover}" alt="">`).join('')}</span><strong>${places[k].name}</strong></button>`).join('')}</div>`;
     if (kind === 'full') html = '<p class="desc">iPhone では、ホーム画面に追加すると、上下の帯が消えて広く使えます。</p><ol class="steps"><li>Safari の共有ボタン（四角から上向きの矢印）を押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面にできた「洋書テラス」を押して開く</li></ol>';
-    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `日本の今（${jstNow()}・${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `日本の今（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">店内の音楽</h3>${seg('music', { normal: 'ふつう', soft: '小さめ', off: '鳴らさない' }, sound.music)}<h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}`;
+    if (kind === 'view') html = `<h3 class="sec">時間</h3>${seg('time', { auto: `日本の今（${jstNow()}・${TIMES[nowTime()]}）`, ...TIMES }, view.time)}<h3 class="sec">季節</h3>${seg('season', { auto: `日本の今（${SEASONS[nowSeason()]}）`, ...SEASONS }, view.season)}<p class="note">今、浜辺には${FLOWER[season()]}があります。</p><h3 class="sec">店内の音楽</h3>${seg('music', { normal: 'ふつう', soft: '小さめ', off: '鳴らさない' }, sound.music)}<h3 class="sec">波の音・ページの音</h3>${seg('sound', { on: '鳴らす', off: '鳴らさない' }, sound.on ? 'on' : 'off')}<h3 class="sec">エマが話すときの音</h3>${seg('voice', { on: '鳴らす', off: '鳴らさない' }, sound.voice ? 'on' : 'off')}${sound.on ? '' : '<p class="note">「波の音・ページの音」を鳴らすと、いっしょに聞こえます。</p>'}`;
     d.innerHTML = `<div class="bar"><h2 id="dlgTitle" tabindex="-1">${head}</h2><button class="back" data-shut>閉じる</button></div>${html}`;
     if (!d.open) d.showModal(); d.scrollTop = 0; d.querySelector('h2').focus({ preventScroll: true });
   }
@@ -5642,7 +5676,7 @@ async function renderWaves(rate, rest = () => {}) {
     else if (s.say) { bubble(esc(t.textContent), true); past.push({ me: true, text: t.textContent }); if (s.say === 'start') { about = null; past = []; } say(s.say); }
     else if ('trans' in s) { trans = !trans; save('trans', trans); setTrans(); }
     else if (s.ask) { if (!asking) ask(s.ask); }
-    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'music') sound.setMusic(v); else { view[k] = v; applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
+    else if (s.set) { const [k, v] = s.set.split(':'); if (k === 'sound') sound.set(v === 'on'); else if (k === 'voice') { sound.voice = v === 'on'; sound.blip(); } else if (k === 'music') sound.setMusic(v); else { view[k] = v; applyView(); } openDlg('view'); $(`[data-set="${s.set}"]`).focus(); }
   });
   $('#guideFace').src = DATA.clerk.face; $('#ask').onclick = () => openClerk();
   $('#enter').onclick = () => { sound.set(true); const m = load('music', 'normal'); sound.setMusic(m === 'soft' ? m : 'normal'); go('entrance'); };
