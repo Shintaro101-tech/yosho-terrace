@@ -5118,8 +5118,7 @@ async function renderBgm(rate, rest = () => {}) {
       <div class="look">${store ? '<button data-face="back" aria-pressed="false">裏返して、あらすじを見る</button>' : ''}
         ${clipOf(id) ? `<button class="clip" data-clip="${id}">${clipText(id)}</button>` : ''}
         ${b.paras ? `<button class="read" data-read="${id}">最初のページを読む</button>` : ''}
-        ${b.preview && !DATA.public ? `<button class="read" data-preview="${id}">試し読みをする</button>` : ''}</div>
-      ${b.preview && DATA.public ? link(b.preview, 'Google Preview で少し読む') : ''}
+        ${b.preview ? `<button class="read" data-preview="${id}">試し読みをする</button>` : ''}</div>
       ${b.paras || b.preview ? '' : '<p class="note">この本は、試し読みがありません。</p>'}
       ${b.picked && table.ids.includes(id) ? `<p class="picked">${esc(b.picked)}</p>` : ''}
       <p class="desc">${esc(b.lead)}</p>
@@ -5332,7 +5331,7 @@ async function renderBgm(rate, rest = () => {}) {
   const loadBooks = () => gbooks ||= new Promise((ok, no) => {
     const s = document.createElement('script'), t = setTimeout(no, 15000), fail = () => { clearTimeout(t); no(); };
     s.src = 'https://www.google.com/books/jsapi.js'; s.onerror = fail;
-    s.onload = () => { try { google.books.load({ language: 'ja' }); google.books.setOnLoadCallback(() => { clearTimeout(t); ok(); }); } catch { fail(); } };
+    s.onload = () => { try { google.books.load({ language: 'ja' }); const see = setInterval(() => { if (google.books.DefaultViewer) { clearInterval(see); clearTimeout(t); ok(); } }, 100); setTimeout(() => clearInterval(see), 15000); } catch { fail(); } }; // 準備完了の合図は届かないことがあるので、直接確かめる
     document.head.append(s);
   }).catch(() => { gbooks = null; throw 0; });
   async function openPreview(id) {
